@@ -5,6 +5,21 @@ import toast from "react-hot-toast";
 
 const AuthContext = createContext(null);
 
+const isTokenExpired = (jwtToken) => {
+  if (!jwtToken) return true;
+  try {
+    const payloadBase64 = jwtToken.split(".")[1];
+    if (!payloadBase64) return true;
+    const payload = JSON.parse(atob(payloadBase64.replace(/-/g, "+").replace(/_/g, "/")));
+    if (payload.exp && payload.exp * 1000 < Date.now()) {
+      return true;
+    }
+    return false;
+  } catch {
+    return true;
+  }
+};
+
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [token, setToken] = useState(localStorage.getItem("rumbala_token") || null);
@@ -13,14 +28,30 @@ export const AuthProvider = ({ children }) => {
   useEffect(() => {
     const savedUser = localStorage.getItem("rumbala_user");
     if (savedUser && token) {
-      try {
-        setUser(JSON.parse(savedUser));
-      } catch {
+      if (isTokenExpired(token)) {
+        localStorage.removeItem("rumbala_token");
         localStorage.removeItem("rumbala_user");
+        setToken(null);
+        setUser(null);
+      } else {
+        try {
+          setUser(JSON.parse(savedUser));
+        } catch {
+          localStorage.removeItem("rumbala_user");
+        }
       }
     }
     setLoading(false);
   }, [token]);
+
+  useEffect(() => {
+    const handleSessionExpired = () => {
+      setUser(null);
+      setToken(null);
+    };
+    window.addEventListener("rumbala:session-expired", handleSessionExpired);
+    return () => window.removeEventListener("rumbala:session-expired", handleSessionExpired);
+  }, []);
 
   const login = async (username, password) => {
     try {

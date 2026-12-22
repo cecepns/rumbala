@@ -86,7 +86,7 @@ const authenticateToken = (req, res, next) => {
 
   jwt.verify(token, JWT_SECRET, (err, user) => {
     if (err) {
-      return res.status(403).json({
+      return res.status(401).json({
         success: false,
         message: 'Sesi anda telah berakhir atau token tidak valid.'
       });
