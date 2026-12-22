@@ -169,6 +169,7 @@ CREATE TABLE `schedules` (
   `unit_name` VARCHAR(150) NOT NULL DEFAULT 'Unit Riscon Rancaekek',
   `class_type` VARCHAR(100) NOT NULL DEFAULT 'Semi Privat',
   `day_of_week` ENUM('Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu') NOT NULL,
+  `period_month` VARCHAR(20) NULL DEFAULT NULL,
   `start_time` TIME NULL DEFAULT '00:00:00',
   `end_time` TIME NULL DEFAULT '00:00:00',
   `duration_minutes` INT NOT NULL DEFAULT 90,

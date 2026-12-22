@@ -60,7 +60,7 @@ export default function Sidebar({ isOpen, onClose }) {
       { name: "Data Siswa", href: "/students", icon: Users },
       { name: "Data Tutor", href: "/tutors", icon: GraduationCap },
       { name: "Manajemen Akun", href: "/users", icon: UserCog, badge: "Akun" },
-      { name: "Program & Kelas", href: "/programs-master", icon: BookOpen },
+      { name: "Program & Mapel", href: "/programs-master", icon: BookOpen },
       { name: "Unit & Lokasi", href: "/units-master", icon: MapPin },
       { name: "Jadwal Les", href: "/schedules", icon: CalendarDays },
       { name: "Absensi", href: "/attendance", icon: CheckSquare },

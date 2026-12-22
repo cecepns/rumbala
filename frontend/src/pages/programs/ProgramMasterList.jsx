@@ -154,10 +154,10 @@ export default function ProgramMasterList() {
             Kurikulum & Layanan Rumbala
           </span>
           <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight mt-0.5">
-            Manajemen Program & Kelas
+            Manajemen Program & Mata Pelajaran
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            Atur program bimbingan, paket 4/8/12 pertemuan, tarif SPP siswa, sistem evaluasi khusus, dan default fee tutor.
+            Atur program bimbingan & mata pelajaran (mapel), paket 4/8/12 pertemuan, tarif SPP siswa, sistem evaluasi, dan fee tutor.
           </p>
         </div>
 
@@ -166,7 +166,7 @@ export default function ProgramMasterList() {
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-primary-600 hover:bg-primary-700 text-white text-xs font-bold shadow-sm transition-colors cursor-pointer"
         >
           <Plus className="w-4 h-4" />
-          Tambah Program Baru
+          Tambah Program / Mapel
         </button>
       </div>
 
@@ -184,6 +184,7 @@ export default function ProgramMasterList() {
           className="w-full sm:w-auto px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-700 focus:outline-none focus:ring-2 focus:ring-primary-500/20 font-semibold"
         >
           <option value="">Semua Kategori</option>
+          <option value="mapel">Mata Pelajaran (Mapel Sekolah / Umum)</option>
           <option value="akademik">Akademik & Berhitung</option>
           <option value="quran">Al-Qur'an & Tahfidz</option>
           <option value="bahasa">Bahasa (English & Arab)</option>
@@ -335,6 +336,7 @@ export default function ProgramMasterList() {
                 onChange={(e) => setFormData({ ...formData, category: e.target.value })}
                 className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-800"
               >
+                <option value="mapel">Mata Pelajaran (Mapel Sekolah / Umum)</option>
                 <option value="akademik">Akademik & Hitung</option>
                 <option value="quran">Al-Qur'an & Tahfidz</option>
                 <option value="bahasa">Bahasa (English & Arab)</option>

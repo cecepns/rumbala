@@ -3,7 +3,7 @@ import { useAuth } from "../../context/AuthContext";
 import { useParentPortal } from "../../context/ParentPortalContext";
 import { request } from "../../utils/request";
 import { API_ENDPOINTS } from "../../utils/endpoints";
-import { formatDate, formatRupiah, createWhatsAppUrl } from "../../utils/helpers";
+import { formatDate, formatRupiah, createWhatsAppUrl, PERIOD_MONTHS, getCurrentPeriodLabel } from "../../utils/helpers";
 import ParentFilterBar from "../../components/common/ParentFilterBar";
 import DebouncedSearch from "../../components/common/DebouncedSearch";
 import Modal from "../../components/common/Modal";
@@ -38,6 +38,8 @@ export default function InvoiceList() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+  const [periodFilter, setPeriodFilter] = useState("Semua Periode");
+  const [sortOrder, setSortOrder] = useState("newest");
 
   // Payment Upload Modal (Parents)
   const [paymentTarget, setPaymentTarget] = useState(null);
@@ -48,8 +50,8 @@ export default function InvoiceList() {
   const [isGenerateOpen, setIsGenerateOpen] = useState(false);
   const [generateForm, setGenerateForm] = useState({
     student_id: "all",
-    period_month: "Agustus 2026",
-    due_date: "2026-08-10",
+    period_month: getCurrentPeriodLabel(),
+    due_date: new Date(new Date().getFullYear(), new Date().getMonth(), 10).toISOString().split("T")[0],
     notes: "Tagihan SPP Bulanan Bimbingan Belajar RUMBALA",
   });
   const [isGenerating, setIsGenerating] = useState(false);
@@ -84,6 +86,8 @@ export default function InvoiceList() {
       setLoading(true);
       const params = {};
       if (statusFilter) params.status = statusFilter;
+      if (periodFilter && periodFilter !== "Semua Periode") params.period_month = periodFilter;
+      if (sortOrder) params.sort = sortOrder;
       if (role === "parent" && selectedChildId) {
         params.student_id = selectedChildId;
       }
@@ -97,7 +101,7 @@ export default function InvoiceList() {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, role, selectedChildId]);
+  }, [statusFilter, periodFilter, sortOrder, role, selectedChildId]);
 
   useEffect(() => {
     fetchStudents();
@@ -260,8 +264,20 @@ export default function InvoiceList() {
           className="w-full sm:w-80"
         />
 
-        <div className="flex items-center gap-2 w-full sm:w-auto">
-          <label className="text-xs font-bold text-slate-500">Status:</label>
+        <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+          <select
+            value={periodFilter}
+            onChange={(e) => setPeriodFilter(e.target.value)}
+            className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-800 font-bold"
+          >
+            <option value="Semua Periode">Semua Bulan</option>
+            {PERIOD_MONTHS.map((m) => (
+              <option key={m.value} value={m.label}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
@@ -271,6 +287,17 @@ export default function InvoiceList() {
             <option value="unpaid">Belum Lunas</option>
             <option value="paid">Lunas</option>
             <option value="pending_verification">Menunggu Verifikasi</option>
+          </select>
+
+          <select
+            value={sortOrder}
+            onChange={(e) => setSortOrder(e.target.value)}
+            className="px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-700 font-semibold"
+          >
+            <option value="newest">Urutkan: Terbaru</option>
+            <option value="period_desc">Bulan: Terbaru → Lama</option>
+            <option value="period_asc">Bulan: Lama → Terbaru</option>
+            <option value="name_asc">Nama Siswa (A-Z)</option>
           </select>
         </div>
       </div>
@@ -482,14 +509,18 @@ export default function InvoiceList() {
               <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
                 Periode Bulan Tagihan *
               </label>
-              <input
-                type="text"
+              <select
                 required
                 value={generateForm.period_month}
                 onChange={(e) => setGenerateForm({ ...generateForm, period_month: e.target.value })}
-                placeholder="Contoh: Agustus 2026"
                 className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-800 font-bold"
-              />
+              >
+                {PERIOD_MONTHS.map((m) => (
+                  <option key={m.value} value={m.label}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div>

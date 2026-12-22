@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { request } from "../../utils/request";
 import { API_ENDPOINTS } from "../../utils/endpoints";
-import { formatRupiah, formatDate } from "../../utils/helpers";
+import { formatRupiah, formatDate, PERIOD_MONTHS } from "../../utils/helpers";
 import DebouncedSearch from "../../components/common/DebouncedSearch";
 import { TableSkeleton } from "../../components/common/Skeleton";
 import EmptyState from "../../components/common/EmptyState";
@@ -36,7 +36,7 @@ export default function TutorAttendanceRecap() {
 
   // Filters
   const [selectedTutor, setSelectedTutor] = useState("");
-  const [periodMonth, setPeriodMonth] = useState("2026-08");
+  const [periodMonth, setPeriodMonth] = useState("Semua Periode");
   const [unitFilter, setUnitFilter] = useState("");
   const [programFilter, setProgramFilter] = useState("Semua Program");
   const [search, setSearch] = useState("");
@@ -234,9 +234,12 @@ export default function TutorAttendanceRecap() {
             onChange={(e) => setPeriodMonth(e.target.value)}
             className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-800 font-bold"
           >
-            <option value="2026-08">Periode: Agustus 2026</option>
-            <option value="2026-07">Periode: Juli 2026</option>
-            <option value="2026-09">Periode: September 2026</option>
+            <option value="Semua Periode">Semua Bulan</option>
+            {PERIOD_MONTHS.map((m) => (
+              <option key={m.value} value={m.value}>
+                Periode: {m.label}
+              </option>
+            ))}
           </select>
         </div>
 

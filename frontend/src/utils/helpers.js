@@ -39,6 +39,44 @@ export const formatTime = (timeString) => {
 };
 
 /**
+ * Dynamic Period Months (Juli 2026 - Desember 2027)
+ */
+const INDONESIAN_MONTHS = [
+  "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+  "Juli", "Agustus", "September", "Oktober", "November", "Desember"
+];
+
+export const PERIOD_MONTHS = (() => {
+  const options = [];
+  for (let year = 2026; year <= 2027; year++) {
+    const startMonth = year === 2026 ? 7 : 1;
+    for (let month = startMonth; month <= 12; month++) {
+      const code = `${year}-${String(month).padStart(2, "0")}`;
+      const label = `${INDONESIAN_MONTHS[month - 1]} ${year}`;
+      options.push({ value: code, label });
+    }
+  }
+  return options;
+})();
+
+export const getCurrentPeriodCode = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+};
+
+export const getCurrentPeriodLabel = () => {
+  const now = new Date();
+  return `${INDONESIAN_MONTHS[now.getMonth()]} ${now.getFullYear()}`;
+};
+
+export const getPeriodLabelFromCode = (code) => {
+  if (!code || code === "Semua Periode") return "Semua Periode";
+  const match = PERIOD_MONTHS.find((p) => p.value === code || p.label === code);
+  if (match) return match.label;
+  return code;
+};
+
+/**
  * Normalize Indonesian Phone Number to International format (+62)
  */
 export const normalizePhoneNumber = (phone) => {

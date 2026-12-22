@@ -3,7 +3,7 @@ import { useAuth } from "../../context/AuthContext";
 import { useParentPortal } from "../../context/ParentPortalContext";
 import { request } from "../../utils/request";
 import { API_ENDPOINTS } from "../../utils/endpoints";
-import { formatDate } from "../../utils/helpers";
+import { formatDate, PERIOD_MONTHS } from "../../utils/helpers";
 import ParentFilterBar from "../../components/common/ParentFilterBar";
 import { TableSkeleton } from "../../components/common/Skeleton";
 import {
@@ -38,7 +38,7 @@ export default function ProgressDashboard() {
   // Filters for Tutor / Admin
   const [selectedProgramFilter, setSelectedProgramFilter] = useState("Semua Program");
   const [selectedUnitFilter, setSelectedUnitFilter] = useState("");
-  const [selectedPeriod, setSelectedPeriod] = useState("Agustus 2026");
+  const [selectedPeriod, setSelectedPeriod] = useState("Semua Periode");
 
   const fetchOptions = async () => {
     try {
@@ -75,7 +75,9 @@ export default function ProgressDashboard() {
       setLoading(true);
       const progParam = role === "parent" ? selectedProgram : selectedProgramFilter;
       const res = await request.get(API_ENDPOINTS.PROGRESS.DETAIL(sId), {
-        program_name: progParam && progParam !== "Semua Program" ? progParam : undefined
+        program_name: progParam && progParam !== "Semua Program" ? progParam : undefined,
+        unit_name: selectedUnitFilter || undefined,
+        period: selectedPeriod !== "Semua Periode" ? selectedPeriod : undefined
       });
       if (res.success) {
         setProgressData(res.data);
@@ -86,7 +88,7 @@ export default function ProgressDashboard() {
     } finally {
       setLoading(false);
     }
-  }, [role, selectedChildId, selectedProgram, selectedStudentId, selectedProgramFilter]);
+  }, [role, selectedChildId, selectedProgram, selectedStudentId, selectedProgramFilter, selectedUnitFilter, selectedPeriod]);
 
   useEffect(() => {
     fetchOptions();
@@ -175,9 +177,12 @@ export default function ProgressDashboard() {
               onChange={(e) => setSelectedPeriod(e.target.value)}
               className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800"
             >
-              <option value="Agustus 2026">Periode: Agustus 2026</option>
-              <option value="Juli 2026">Periode: Juli 2026</option>
-              <option value="September 2026">Periode: September 2026</option>
+              <option value="Semua Periode">Semua Bulan</option>
+              {PERIOD_MONTHS.map((m) => (
+                <option key={m.value} value={m.value}>
+                  Periode: {m.label}
+                </option>
+              ))}
             </select>
           </div>
         </div>

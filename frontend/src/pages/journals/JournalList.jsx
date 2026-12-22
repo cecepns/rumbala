@@ -3,7 +3,7 @@ import { useAuth } from "../../context/AuthContext";
 import { useParentPortal } from "../../context/ParentPortalContext";
 import { request } from "../../utils/request";
 import { API_ENDPOINTS } from "../../utils/endpoints";
-import { formatDate } from "../../utils/helpers";
+import { formatDate, PERIOD_MONTHS } from "../../utils/helpers";
 import ParentFilterBar from "../../components/common/ParentFilterBar";
 import DebouncedSearch from "../../components/common/DebouncedSearch";
 import EmptyState from "../../components/common/EmptyState";
@@ -29,10 +29,17 @@ export default function JournalList() {
   const { role, user } = useAuth();
   const { selectedChildId, selectedProgram } = useParentPortal();
   const [journals, setJournals] = useState([]);
+  const [programsList, setProgramsList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [programFilter, setProgramFilter] = useState("Semua Program");
-  const [periodFilter, setPeriodFilter] = useState("Agustus 2026");
+  const [periodFilter, setPeriodFilter] = useState("Semua Periode");
+
+  useEffect(() => {
+    request.get(API_ENDPOINTS.PROGRAMS.LIST).then((res) => {
+      if (res.success) setProgramsList(res.data || []);
+    }).catch(() => {});
+  }, []);
 
   const fetchJournals = useCallback(async () => {
     try {
@@ -143,10 +150,11 @@ export default function JournalList() {
               className="bg-transparent text-xs font-bold text-slate-800 focus:outline-none cursor-pointer"
             >
               <option value="Semua Periode">Semua Periode</option>
-              <option value="2026-08">Agustus 2026</option>
-              <option value="2026-07">Juli 2026</option>
-              <option value="2026-09">September 2026</option>
-              <option value="2026-10">Oktober 2026</option>
+              {PERIOD_MONTHS.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.label}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -159,14 +167,11 @@ export default function JournalList() {
                 className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 cursor-pointer"
               >
                 <option value="Semua Program">Semua Program</option>
-                <option value="Pracalis">Pracalis</option>
-                <option value="Baca Tulis Abama">Baca Tulis Abama</option>
-                <option value="Hitung Prisma kalkulator tangan">Hitung Prisma kalkulator tangan</option>
-                <option value="Cerdas Matematika">Cerdas Matematika</option>
-                <option value="Bahasa inggris BEC">Bahasa inggris BEC</option>
-                <option value="Bahasa Arab ( mapel )">Bahasa Arab ( mapel )</option>
-                <option value="Mengaji metode umii & tilawati">Mengaji metode umii & tilawati</option>
-                <option value="Tahfidz">Tahfidz</option>
+                {programsList.map((p) => (
+                  <option key={p.id} value={p.name}>
+                    {p.name}
+                  </option>
+                ))}
               </select>
             </div>
           )}

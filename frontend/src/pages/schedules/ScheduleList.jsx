@@ -3,7 +3,7 @@ import { useAuth } from "../../context/AuthContext";
 import { useParentPortal } from "../../context/ParentPortalContext";
 import { request } from "../../utils/request";
 import { API_ENDPOINTS } from "../../utils/endpoints";
-import { formatTime, createWhatsAppUrl } from "../../utils/helpers";
+import { formatTime, createWhatsAppUrl, PERIOD_MONTHS, getCurrentPeriodCode, getPeriodLabelFromCode } from "../../utils/helpers";
 import ParentFilterBar from "../../components/common/ParentFilterBar";
 import DebouncedSearch from "../../components/common/DebouncedSearch";
 import Pagination from "../../components/common/Pagination";
@@ -54,6 +54,7 @@ export default function ScheduleList() {
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [search, setSearch] = useState("");
+  const [periodFilter, setPeriodFilter] = useState("Semua Periode");
   const [dayFilter, setDayFilter] = useState("");
   const [unitFilter, setUnitFilter] = useState("");
   const [classTypeFilter, setClassTypeFilter] = useState("");
@@ -67,6 +68,7 @@ export default function ScheduleList() {
     unit_name: "Unit Riscon Rancaekek",
     class_type: "Semi Privat",
     day_of_week: "Senin",
+    period_month: getCurrentPeriodCode(),
     start_time: "15:30",
     end_time: "17:00",
     duration_minutes: 90,
@@ -116,7 +118,8 @@ export default function ScheduleList() {
         limit,
         search,
         day_of_week: dayFilter,
-        unit_name: unitFilter
+        unit_name: unitFilter,
+        period_month: periodFilter !== "Semua Periode" ? periodFilter : undefined
       };
       if (role === "parent" && selectedChildId) {
         params.student_id = selectedChildId;
@@ -131,6 +134,15 @@ export default function ScheduleList() {
         if (classTypeFilter) {
           list = list.filter((s) => s.class_type === classTypeFilter);
         }
+        if (search) {
+          const q = search.toLowerCase();
+          list = list.filter((s) =>
+            s.student_name?.toLowerCase().includes(q) ||
+            s.tutor_name?.toLowerCase().includes(q) ||
+            s.program_name?.toLowerCase().includes(q) ||
+            s.subject?.toLowerCase().includes(q)
+          );
+        }
         setSchedules(list);
         setTotal(list.length);
         setTotalPages(Math.ceil(list.length / limit) || 1);
@@ -140,7 +152,7 @@ export default function ScheduleList() {
     } finally {
       setLoading(false);
     }
-  }, [page, limit, search, dayFilter, unitFilter, classTypeFilter, role, selectedChildId, selectedProgram]);
+  }, [page, limit, search, periodFilter, dayFilter, unitFilter, classTypeFilter, role, selectedChildId, selectedProgram]);
 
   useEffect(() => {
     fetchOptions();
@@ -160,6 +172,7 @@ export default function ScheduleList() {
       unit_name: firstStudent?.programs?.[0]?.unit_name || units[0]?.name || "Unit Riscon Rancaekek",
       class_type: firstStudent?.programs?.[0]?.class_type || "Semi Privat",
       day_of_week: "Senin",
+      period_month: periodFilter !== "Semua Periode" ? periodFilter : getCurrentPeriodCode(),
       start_time: "15:30",
       end_time: "17:00",
       duration_minutes: 90,
@@ -181,6 +194,7 @@ export default function ScheduleList() {
       unit_name: sc.unit_name || "Unit Riscon Rancaekek",
       class_type: sc.class_type || "Semi Privat",
       day_of_week: sc.day_of_week,
+      period_month: sc.period_month || getCurrentPeriodCode(),
       start_time: sc.start_time?.substring(0, 5) || "15:30",
       end_time: sc.end_time?.substring(0, 5) || "17:00",
       duration_minutes: sc.duration_minutes || 90,
@@ -292,7 +306,7 @@ export default function ScheduleList() {
       {role === "parent" && <ParentFilterBar />}
 
       {/* Filter & Search Bar */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-center">
+      <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-center">
         <DebouncedSearch
           placeholder="Cari siswa, tutor, program..."
           onSearch={(val) => {
@@ -301,6 +315,22 @@ export default function ScheduleList() {
           }}
           className="w-full"
         />
+
+        <select
+          value={periodFilter}
+          onChange={(e) => {
+            setPeriodFilter(e.target.value);
+            setPage(1);
+          }}
+          className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-800 font-bold"
+        >
+          <option value="Semua Periode">Semua Bulan</option>
+          {PERIOD_MONTHS.map((m) => (
+            <option key={m.value} value={m.value}>
+              {m.label}
+            </option>
+          ))}
+        </select>
 
         <select
           value={dayFilter}
@@ -633,6 +663,38 @@ export default function ScheduleList() {
                   </option>
                 ))}
               </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                Periode Bulan *
+              </label>
+              <select
+                value={formData.period_month}
+                onChange={(e) => setFormData({ ...formData, period_month: e.target.value })}
+                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-800 font-bold"
+              >
+                {PERIOD_MONTHS.map((m) => (
+                  <option key={m.value} value={m.value}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                Mata Pelajaran / Fokus Materi
+              </label>
+              <input
+                type="text"
+                value={formData.subject}
+                onChange={(e) => setFormData({ ...formData, subject: e.target.value })}
+                placeholder="Contoh: Matematika / Bahasa Inggris / Tahfidz"
+                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-800 font-semibold"
+              />
             </div>
           </div>
 

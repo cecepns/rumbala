@@ -144,6 +144,41 @@ const getEffectiveTutorId = async (user, preferredTutorId = null) => {
   }
 };
 
+const MONTH_NAME_TO_NUM = {
+  januari: '01', februari: '02', maret: '03', april: '04',
+  mei: '05', juni: '06', juli: '07', agustus: '08',
+  september: '09', oktober: '10', november: '11', desember: '12'
+};
+
+const MONTH_NUM_TO_NAME = {
+  '01': 'Januari', '02': 'Februari', '03': 'Maret', '04': 'April',
+  '05': 'Mei', '06': 'Juni', '07': 'Juli', '08': 'Agustus',
+  '09': 'September', '10': 'Oktober', '11': 'November', '12': 'Desember'
+};
+
+// Normalize period input ("Desember 2026" or "2026-12") -> "2026-12"
+const normalizePeriodYearMonth = (period) => {
+  if (!period || period === 'Semua Periode') return '';
+  const trimmed = String(period).trim();
+  if (/^\d{4}-\d{2}$/.test(trimmed)) return trimmed;
+  const parts = trimmed.toLowerCase().split(/\s+/);
+  if (parts.length === 2 && MONTH_NAME_TO_NUM[parts[0]] && /^\d{4}$/.test(parts[1])) {
+    return `${parts[1]}-${MONTH_NAME_TO_NUM[parts[0]]}`;
+  }
+  return trimmed;
+};
+
+// Normalize period input ("2026-12" or "Desember 2026") -> "Desember 2026"
+const normalizePeriodLabel = (period) => {
+  if (!period || period === 'Semua Periode') return '';
+  const trimmed = String(period).trim();
+  if (/^\d{4}-\d{2}$/.test(trimmed)) {
+    const [yr, mo] = trimmed.split('-');
+    if (MONTH_NUM_TO_NAME[mo]) return `${MONTH_NUM_TO_NAME[mo]} ${yr}`;
+  }
+  return trimmed;
+};
+
 // ==============================================================================
 // 1. AUTH ROUTES
 // ==============================================================================
@@ -1167,14 +1202,22 @@ app.get('/api/students', authenticateToken, async (req, res) => {
       orderBy = 's.name DESC';
     }
 
+    const orderParams = [];
+    let finalOrderBy = orderBy;
+    if (search && search.trim()) {
+      const cleanSearch = search.trim();
+      finalOrderBy = `CASE WHEN LOWER(s.name) = LOWER(?) THEN 0 WHEN LOWER(s.name) LIKE LOWER(?) THEN 1 WHEN LOWER(s.name) LIKE LOWER(?) THEN 2 ELSE 3 END ASC, ${orderBy}`;
+      orderParams.push(cleanSearch, `${cleanSearch}%`, `%${cleanSearch}%`);
+    }
+
     const [rows] = await db.query(
       `SELECT s.*, u.username as parent_username, u.email as parent_user_email 
        FROM students s 
        LEFT JOIN users u ON (u.id = s.user_id OR (u.role = 'parent' AND s.parent_phone = u.phone AND u.phone IS NOT NULL AND u.phone != ''))
        ${whereClause} 
        GROUP BY s.id
-       ORDER BY ${orderBy} LIMIT ? OFFSET ?`,
-      [...queryParams, limit, offset]
+       ORDER BY ${finalOrderBy} LIMIT ? OFFSET ?`,
+      [...queryParams, ...orderParams, limit, offset]
     );
 
     // Attach all student programs for each student & populate default class_type / unit_name
@@ -1588,7 +1631,9 @@ app.delete('/api/tutors/:id/rates/:rateId', authenticateToken, requireRole('admi
 
 app.get('/api/schedules', authenticateToken, async (req, res) => {
   try {
-    const { student_id, tutor_id, program_name, unit_name, day_of_week } = req.query;
+    const { student_id, tutor_id, program_name, unit_name, day_of_week, period_month, period } = req.query;
+    const rawPeriod = period_month || period;
+    const normPeriod = normalizePeriodYearMonth(rawPeriod);
     let query = `
       SELECT s.*, st.name as student_name, st.class_grade, st.parent_phone, st.parent_name, t.name as tutor_name, t.phone as tutor_phone,
              sp.package_sessions, sp.completed_sessions_month
@@ -1639,6 +1684,10 @@ app.get('/api/schedules', authenticateToken, async (req, res) => {
       query += ` AND s.day_of_week = ?`;
       params.push(day_of_week);
     }
+    if (normPeriod) {
+      query += ` AND (s.period_month = ? OR (s.period_month IS NULL AND DATE_FORMAT(s.created_at, '%Y-%m') = ?))`;
+      params.push(normPeriod, normPeriod);
+    }
 
     query += ` ORDER BY FIELD(s.day_of_week, 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'), s.start_time ASC`;
 
@@ -1652,7 +1701,7 @@ app.get('/api/schedules', authenticateToken, async (req, res) => {
 
 app.post('/api/schedules', authenticateToken, requireRole('admin'), async (req, res) => {
   try {
-    const { student_id, tutor_id, program_name, unit_name, class_type, day_of_week, start_time, end_time, duration_minutes, subject, location_type, is_home_visit, home_address, notes } = req.body;
+    const { student_id, tutor_id, program_name, unit_name, class_type, day_of_week, period_month, start_time, end_time, duration_minutes, subject, location_type, is_home_visit, home_address, notes } = req.body;
     if (!student_id || !tutor_id || !day_of_week) {
       return res.status(400).json({ success: false, message: 'Siswa, tutor, dan hari belajar wajib diisi.' });
     }
@@ -1661,11 +1710,12 @@ app.post('/api/schedules', authenticateToken, requireRole('admin'), async (req, 
     const dur = duration_minutes || 90;
     const sTime = start_time || '00:00:00';
     const eTime = end_time || '00:00:00';
+    const pMonth = normalizePeriodYearMonth(period_month) || new Date().toISOString().substring(0, 7);
 
     const [result] = await db.query(
-      `INSERT INTO schedules (student_id, tutor_id, program_name, unit_name, class_type, day_of_week, start_time, end_time, duration_minutes, subject, location_type, is_home_visit, home_address, status, notes)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
-      [student_id, tutor_id, program_name || 'Cermat Matematika', unit_name || 'Unit Riscon Rancaekek', class_type || 'Semi Privat', day_of_week, sTime, eTime, dur, subject || program_name, location_type || 'offline', isHome, home_address || '', notes || '']
+      `INSERT INTO schedules (student_id, tutor_id, program_name, unit_name, class_type, day_of_week, period_month, start_time, end_time, duration_minutes, subject, location_type, is_home_visit, home_address, status, notes)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
+      [student_id, tutor_id, program_name || 'Cermat Matematika', unit_name || 'Unit Riscon Rancaekek', class_type || 'Semi Privat', day_of_week, pMonth, sTime, eTime, dur, subject || program_name, location_type || 'offline', isHome, home_address || '', notes || '']
     );
 
     res.status(201).json({ success: true, message: 'Jadwal les baru berhasil ditambahkan.', id: result.insertId });
@@ -1676,16 +1726,17 @@ app.post('/api/schedules', authenticateToken, requireRole('admin'), async (req, 
 
 app.put('/api/schedules/:id', authenticateToken, requireRole('admin'), async (req, res) => {
   try {
-    const { student_id, tutor_id, program_name, unit_name, class_type, day_of_week, start_time, end_time, duration_minutes, subject, location_type, is_home_visit, home_address, status, notes } = req.body;
+    const { student_id, tutor_id, program_name, unit_name, class_type, day_of_week, period_month, start_time, end_time, duration_minutes, subject, location_type, is_home_visit, home_address, status, notes } = req.body;
     const isHome = is_home_visit || class_type === 'Privat Home Visit' ? 1 : 0;
     const sTime = start_time || '00:00:00';
     const eTime = end_time || '00:00:00';
+    const pMonth = normalizePeriodYearMonth(period_month) || null;
 
     await db.query(
       `UPDATE schedules 
-       SET student_id=?, tutor_id=?, program_name=?, unit_name=?, class_type=?, day_of_week=?, start_time=?, end_time=?, duration_minutes=?, subject=?, location_type=?, is_home_visit=?, home_address=?, status=?, notes=?
+       SET student_id=?, tutor_id=?, program_name=?, unit_name=?, class_type=?, day_of_week=?, period_month=?, start_time=?, end_time=?, duration_minutes=?, subject=?, location_type=?, is_home_visit=?, home_address=?, status=?, notes=?
        WHERE id=?`,
-      [student_id, tutor_id, program_name, unit_name, class_type, day_of_week, sTime, eTime, duration_minutes || 90, subject, location_type, isHome, home_address, status || 'active', notes, req.params.id]
+      [student_id, tutor_id, program_name, unit_name, class_type, day_of_week, pMonth, sTime, eTime, duration_minutes || 90, subject, location_type, isHome, home_address, status || 'active', notes, req.params.id]
     );
 
     res.json({ success: true, message: 'Jadwal les berhasil diperbarui.' });
@@ -1765,8 +1816,9 @@ app.get('/api/attendances', authenticateToken, async (req, res) => {
       params.push(date);
     }
     if (period && period !== 'Semua Periode') {
+      const normAttPeriod = normalizePeriodYearMonth(period);
       query += ` AND (DATE_FORMAT(a.date, '%Y-%m') = ? OR a.date LIKE ?)`;
-      params.push(period, `%${period}%`);
+      params.push(normAttPeriod, `%${normAttPeriod}%`);
     }
     if (status) {
       query += ` AND a.status = ?`;
@@ -1939,6 +1991,165 @@ app.post('/api/attendances', authenticateToken, requireRole('admin', 'tutor'), a
   }
 });
 
+app.put('/api/attendances/:id', authenticateToken, requireRole('admin', 'tutor'), async (req, res) => {
+  try {
+    const attId = req.params.id;
+    const [existingRows] = await db.query('SELECT * FROM attendances WHERE id = ?', [attId]);
+    if (existingRows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Data presensi tidak ditemukan.' });
+    }
+    const existing = existingRows[0];
+
+    const {
+      student_id,
+      tutor_id,
+      program_name,
+      unit_name,
+      class_type,
+      is_home_visit,
+      date,
+      start_time,
+      end_time,
+      duration_minutes,
+      status,
+      session_number,
+      package_total,
+      notes,
+      topic,
+      targets_achieved,
+      score,
+      eval_data,
+      progress_notes,
+      homework,
+      next_target
+    } = req.body;
+
+    const finalStudentId = student_id || existing.student_id;
+    const actualTutorId = await getEffectiveTutorId(req.user, tutor_id || existing.tutor_id);
+    if (!actualTutorId) {
+      return res.status(400).json({ success: false, message: 'Data tutor pengajar tidak ditemukan.' });
+    }
+
+    const finalProgram = program_name || existing.program_name;
+    const finalUnit = unit_name || existing.unit_name;
+    const finalClassType = class_type || existing.class_type;
+    const isHome = is_home_visit !== undefined ? (is_home_visit ? 1 : 0) : (finalClassType === 'Privat Home Visit' ? 1 : 0);
+    const dur = duration_minutes || existing.duration_minutes || 90;
+    const finalStatus = status || existing.status;
+    const finalDate = date || existing.date;
+
+    // Recalculate Tutor Rates & Home Visit Transport
+    let sessionFee = 75000;
+    let transportFee = 0;
+
+    const [rateRows] = await db.query(
+      'SELECT * FROM tutor_rates WHERE tutor_id = ? AND program_name = ? AND class_type = ? LIMIT 1',
+      [actualTutorId, finalProgram, finalClassType]
+    );
+    if (rateRows.length > 0) {
+      sessionFee = parseFloat(rateRows[0].rate_per_session);
+      transportFee = parseFloat(rateRows[0].transport_fee || 0);
+    } else {
+      const [progMaster] = await db.query('SELECT default_tutor_fee FROM programs WHERE name = ? LIMIT 1', [finalProgram]);
+      if (progMaster.length > 0) sessionFee = parseFloat(progMaster[0].default_tutor_fee);
+      if (isHome) {
+        const [setTransport] = await db.query('SELECT value FROM settings WHERE key_name = "default_home_visit_transport" LIMIT 1');
+        transportFee = setTransport.length > 0 ? parseFloat(setTransport[0].value) : 25000;
+      }
+    }
+    const totalHonor = sessionFee + (isHome ? transportFee : 0);
+
+    await db.query(
+      `UPDATE attendances SET
+         student_id=?, tutor_id=?, program_name=?, unit_name=?, class_type=?, is_home_visit=?,
+         date=?, start_time=?, end_time=?, duration_minutes=?, status=?, session_number=?,
+         package_total=?, tutor_session_fee=?, tutor_transport_fee=?, tutor_total_honor=?, notes=?
+       WHERE id=?`,
+      [
+        finalStudentId, actualTutorId, finalProgram, finalUnit, finalClassType, isHome,
+        finalDate, start_time || existing.start_time, end_time || existing.end_time, dur, finalStatus,
+        session_number || existing.session_number, package_total || existing.package_total,
+        sessionFee, transportFee, totalHonor, notes !== undefined ? notes : existing.notes, attId
+      ]
+    );
+
+    // Adjust session counters if status changed to/from 'hadir'
+    if (existing.status !== 'hadir' && finalStatus === 'hadir') {
+      await db.query('UPDATE student_programs SET completed_sessions_month = completed_sessions_month + 1 WHERE student_id = ? AND program_name = ?', [finalStudentId, finalProgram]);
+      await db.query('UPDATE students SET total_sessions_completed = total_sessions_completed + 1 WHERE id = ?', [finalStudentId]);
+    } else if (existing.status === 'hadir' && finalStatus !== 'hadir') {
+      await db.query('UPDATE student_programs SET completed_sessions_month = GREATEST(0, completed_sessions_month - 1) WHERE student_id = ? AND program_name = ?', [existing.student_id, existing.program_name]);
+      await db.query('UPDATE students SET total_sessions_completed = GREATEST(0, total_sessions_completed - 1) WHERE id = ?', [existing.student_id]);
+    }
+
+    // Update or Insert Journal (optional)
+    const [existingJournals] = await db.query('SELECT id FROM journals WHERE attendance_id = ?', [attId]);
+    const hasJournalInput = (topic && topic.trim()) || (targets_achieved && targets_achieved.trim()) || (progress_notes && progress_notes.trim()) || (homework && homework.trim()) || (next_target && next_target.trim());
+
+    if (existingJournals.length > 0) {
+      await db.query(
+        `UPDATE journals SET
+           student_id=?, tutor_id=?, program_name=?, unit_name=?, class_type=?,
+           session_number=?, package_total=?, date=?, topic=?, targets_achieved=?,
+           score=?, progress_notes=?, homework=?, next_target=?
+         WHERE id=?`,
+        [
+          finalStudentId, actualTutorId, finalProgram, finalUnit, finalClassType,
+          session_number || existing.session_number, package_total || existing.package_total,
+          finalDate,
+          topic !== undefined ? (topic.trim() || null) : null,
+          targets_achieved !== undefined ? (targets_achieved.trim() || null) : null,
+          score || null,
+          progress_notes !== undefined ? (progress_notes.trim() || null) : null,
+          homework !== undefined ? homework : '',
+          next_target !== undefined ? next_target : '',
+          existingJournals[0].id
+        ]
+      );
+    } else if (hasJournalInput) {
+      const evalJsonStr = eval_data ? JSON.stringify(eval_data) : null;
+      await db.query(
+        `INSERT INTO journals (attendance_id, student_id, tutor_id, program_name, unit_name, class_type, session_number, package_total, date, topic, targets_achieved, score, eval_data_json, progress_notes, homework, next_target)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          attId, finalStudentId, actualTutorId, finalProgram, finalUnit, finalClassType,
+          session_number || existing.session_number, package_total || existing.package_total, finalDate,
+          topic && topic.trim() ? topic.trim() : 'Sesi Bimbingan',
+          targets_achieved && targets_achieved.trim() ? targets_achieved.trim() : null,
+          score || null, evalJsonStr,
+          progress_notes && progress_notes.trim() ? progress_notes.trim() : null,
+          homework || '', next_target || ''
+        ]
+      );
+    }
+
+    res.json({ success: true, message: 'Data presensi dan catatan sesi berhasil diperbarui.' });
+  } catch (error) {
+    console.error('Error updating attendance:', error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+app.delete('/api/attendances/:id', authenticateToken, requireRole('admin', 'tutor'), async (req, res) => {
+  try {
+    const attId = req.params.id;
+    const [existingRows] = await db.query('SELECT * FROM attendances WHERE id = ?', [attId]);
+    if (existingRows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Data presensi tidak ditemukan.' });
+    }
+    const existing = existingRows[0];
+    if (existing.status === 'hadir') {
+      await db.query('UPDATE student_programs SET completed_sessions_month = GREATEST(0, completed_sessions_month - 1) WHERE student_id = ? AND program_name = ?', [existing.student_id, existing.program_name]);
+      await db.query('UPDATE students SET total_sessions_completed = GREATEST(0, total_sessions_completed - 1) WHERE id = ?', [existing.student_id]);
+    }
+    await db.query('DELETE FROM attendances WHERE id = ?', [attId]);
+    res.json({ success: true, message: 'Data presensi berhasil dihapus.' });
+  } catch (error) {
+    console.error('Error deleting attendance:', error);
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
 app.put('/api/attendances/:id/confirm', authenticateToken, async (req, res) => {
   try {
     await db.query('UPDATE attendances SET parent_confirmed = 1 WHERE id = ?', [req.params.id]);
@@ -1993,8 +2204,9 @@ app.get('/api/journals', authenticateToken, async (req, res) => {
       params.push(program_name);
     }
     if (period && period !== 'Semua Periode') {
+      const normJournalPeriod = normalizePeriodYearMonth(period);
       query += ` AND (DATE_FORMAT(j.date, '%Y-%m') = ? OR j.date LIKE ?)`;
-      params.push(period, `%${period}%`);
+      params.push(normJournalPeriod, `%${normJournalPeriod}%`);
     }
     if (search) {
       query += ` AND (st.name LIKE ? OR j.topic LIKE ? OR j.targets_achieved LIKE ?)`;
@@ -2210,23 +2422,33 @@ app.get('/api/progress/:studentId', authenticateToken, async (req, res) => {
     }
     const [programs] = await db.query(progQuery, progParams);
 
+    const normPeriod = normalizePeriodYearMonth(period);
+
     // Calculate actual completed sessions per program from verified attendances (status = 'hadir')
     for (let p of programs) {
-      const [attCount] = await db.query(
-        `SELECT COUNT(*) as count FROM attendances WHERE student_id = ? AND program_name = ? AND status = 'hadir'`,
-        [studentId, p.program_name]
-      );
-      p.completed_sessions = attCount[0]?.count ?? (p.completed_sessions_month || 0);
+      let attCountQuery = `SELECT COUNT(*) as count FROM attendances WHERE student_id = ? AND program_name = ? AND status = 'hadir'`;
+      const attCountParams = [studentId, p.program_name];
+      if (normPeriod) {
+        attCountQuery += ` AND DATE_FORMAT(date, '%Y-%m') = ?`;
+        attCountParams.push(normPeriod);
+      }
+      const [attCount] = await db.query(attCountQuery, attCountParams);
+      p.completed_sessions = attCount[0]?.count ?? (normPeriod ? 0 : (p.completed_sessions_month || 0));
     }
 
     // Attendance summary
-    const [attStats] = await db.query(
-      `SELECT status, COUNT(*) as count 
-       FROM attendances 
-       WHERE student_id = ? ${program_name && program_name !== 'Semua Program' ? 'AND program_name = ?' : ''}
-       GROUP BY status`,
-      program_name && program_name !== 'Semua Program' ? [studentId, program_name] : [studentId]
-    );
+    let attStatsQuery = `SELECT status, COUNT(*) as count FROM attendances WHERE student_id = ?`;
+    const attStatsParams = [studentId];
+    if (program_name && program_name !== 'Semua Program') {
+      attStatsQuery += ' AND program_name = ?';
+      attStatsParams.push(program_name);
+    }
+    if (normPeriod) {
+      attStatsQuery += ` AND DATE_FORMAT(date, '%Y-%m') = ?`;
+      attStatsParams.push(normPeriod);
+    }
+    attStatsQuery += ' GROUP BY status';
+    const [attStats] = await db.query(attStatsQuery, attStatsParams);
 
     // Journals history
     let journalQuery = `
@@ -2240,7 +2462,11 @@ app.get('/api/progress/:studentId', authenticateToken, async (req, res) => {
       journalQuery += ' AND j.program_name = ?';
       journalParams.push(program_name);
     }
-    journalQuery += ' ORDER BY j.date DESC LIMIT 12';
+    if (normPeriod) {
+      journalQuery += ` AND DATE_FORMAT(j.date, '%Y-%m') = ?`;
+      journalParams.push(normPeriod);
+    }
+    journalQuery += ' ORDER BY j.date DESC LIMIT 20';
     const [journals] = await db.query(journalQuery, journalParams);
 
     // AI Reports
@@ -2274,7 +2500,7 @@ app.get('/api/progress/:studentId', authenticateToken, async (req, res) => {
 
 app.get('/api/invoices', authenticateToken, async (req, res) => {
   try {
-    const { student_id, status, period_month, search } = req.query;
+    const { student_id, status, period_month, search, sort } = req.query;
     let query = `
       SELECT inv.*, st.name as student_name, st.parent_name, st.parent_phone, st.class_grade
       FROM invoices inv
@@ -2302,16 +2528,26 @@ app.get('/api/invoices', authenticateToken, async (req, res) => {
       query += ` AND inv.status = ?`;
       params.push(status);
     }
-    if (period_month) {
-      query += ` AND inv.period_month LIKE ?`;
-      params.push(`%${period_month}%`);
+    if (period_month && period_month !== 'Semua Periode') {
+      const labelPeriod = normalizePeriodLabel(period_month);
+      const ymPeriod = normalizePeriodYearMonth(period_month);
+      query += ` AND (inv.period_month LIKE ? OR inv.period_month LIKE ? OR DATE_FORMAT(inv.due_date, '%Y-%m') = ?)`;
+      params.push(`%${labelPeriod}%`, `%${ymPeriod}%`, ymPeriod);
     }
     if (search) {
       query += ` AND (st.name LIKE ? OR inv.invoice_number LIKE ? OR st.parent_name LIKE ?)`;
       params.push(`%${search}%`, `%${search}%`, `%${search}%`);
     }
 
-    query += ' ORDER BY inv.id DESC';
+    if (sort === 'name_asc') {
+      query += ' ORDER BY st.name ASC, inv.id DESC';
+    } else if (sort === 'period_asc') {
+      query += ' ORDER BY inv.due_date ASC, inv.id ASC';
+    } else if (sort === 'period_desc') {
+      query += ' ORDER BY inv.due_date DESC, inv.id DESC';
+    } else {
+      query += ' ORDER BY inv.id DESC';
+    }
     const [rows] = await db.query(query, params);
     const parsedRows = rows.map(inv => {
       let items = [];
@@ -2460,16 +2696,32 @@ app.get('/api/finances/summary', authenticateToken, requireRole('admin'), async 
     `;
     const params = [];
 
-    if (period_month) {
-      invoiceQuery += ` AND inv.period_month LIKE ?`;
-      params.push(`%${period_month}%`);
+    if (period_month && period_month !== 'Semua Periode') {
+      const labelPeriod = normalizePeriodLabel(period_month);
+      const ymPeriod = normalizePeriodYearMonth(period_month);
+      invoiceQuery += ` AND (inv.period_month LIKE ? OR inv.period_month LIKE ? OR DATE_FORMAT(inv.due_date, '%Y-%m') = ?)`;
+      params.push(`%${labelPeriod}%`, `%${ymPeriod}%`, ymPeriod);
     }
 
-    const [invoices] = await db.query(invoiceQuery, params);
+    const [rawInvoices] = await db.query(invoiceQuery, params);
+    const invoices = rawInvoices.filter((inv) => {
+      if (!unit_name && !program_name) return true;
+      let items = [];
+      try {
+        items = typeof inv.items_json === 'string' ? JSON.parse(inv.items_json) : (inv.items_json || []);
+      } catch {
+        items = [];
+      }
+      const matchUnit = !unit_name || items.some(it => it.unit_name === unit_name);
+      const matchProg = !program_name || items.some(it => it.program_name === program_name);
+      return matchUnit && matchProg;
+    });
 
     // Calculate totals
-    const totalPaid = invoices.filter(i => i.status === 'paid').reduce((sum, i) => sum + parseFloat(i.amount), 0);
-    const totalUnpaid = invoices.filter(i => i.status !== 'paid').reduce((sum, i) => sum + parseFloat(i.amount), 0);
+    const paidInvoices = invoices.filter(i => i.status === 'paid');
+    const unpaidInvoices = invoices.filter(i => i.status !== 'paid');
+    const totalPaid = paidInvoices.reduce((sum, i) => sum + parseFloat(i.amount), 0);
+    const totalUnpaid = unpaidInvoices.reduce((sum, i) => sum + parseFloat(i.amount), 0);
     const totalBilled = totalPaid + totalUnpaid;
     const paymentRatio = totalBilled > 0 ? Math.round((totalPaid / totalBilled) * 100) : 100;
 
@@ -2481,8 +2733,15 @@ app.get('/api/finances/summary', authenticateToken, requireRole('admin'), async 
               SUM(amount) as total
        FROM invoices
        GROUP BY period_month
-       ORDER BY id ASC LIMIT 6`
+       ORDER BY id ASC LIMIT 12`
     );
+
+    const monthlyIncome = trendRows.map(r => ({
+      month: r.period_month,
+      income: parseFloat(r.paid || 0),
+      unpaid: parseFloat(r.unpaid || 0),
+      total: parseFloat(r.total || 0)
+    }));
 
     // Honor Tutor Expenditure this period
     const [tutorExp] = await db.query(
@@ -2493,6 +2752,11 @@ app.get('/api/finances/summary', authenticateToken, requireRole('admin'), async 
     res.json({
       success: true,
       data: {
+        totalIncome: totalPaid,
+        totalPending: totalUnpaid,
+        totalPaidInvoices: paidInvoices.length,
+        totalUnpaidInvoices: unpaidInvoices.length,
+        monthlyIncome,
         summary: {
           total_income: totalPaid,
           unpaid_receivables: totalUnpaid,
@@ -2502,7 +2766,7 @@ app.get('/api/finances/summary', authenticateToken, requireRole('admin'), async 
           net_profit: totalPaid - parseFloat(tutorExp[0]?.total_honor_paid || 0)
         },
         monthly_trend: trendRows,
-        invoices: invoices
+        invoices
       }
     });
   } catch (error) {
@@ -2544,9 +2808,10 @@ app.get('/api/tutor-attendance-recap', authenticateToken, async (req, res) => {
       params.push(tutor_id);
     }
 
-    if (period_month) {
+    if (period_month && period_month !== 'Semua Periode') {
+      const normTutorPeriod = normalizePeriodYearMonth(period_month);
       query += ` AND DATE_FORMAT(a.date, '%Y-%m') = ?`;
-      params.push(period_month);
+      params.push(normTutorPeriod);
     }
     if (unit_name) {
       query += ` AND a.unit_name = ?`;

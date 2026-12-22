@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { request } from "../../utils/request";
 import { API_ENDPOINTS } from "../../utils/endpoints";
-import { formatRupiah, formatDate } from "../../utils/helpers";
+import { formatRupiah, formatDate, PERIOD_MONTHS } from "../../utils/helpers";
 import StatCard from "../../components/common/StatCard";
 import {
   ResponsiveContainer,
@@ -33,7 +33,7 @@ export default function FinanceReport() {
   const [loading, setLoading] = useState(true);
 
   // Filters
-  const [periodMonth, setPeriodMonth] = useState("Agustus 2026");
+  const [periodMonth, setPeriodMonth] = useState("Semua Periode");
   const [unitFilter, setUnitFilter] = useState("");
   const [programFilter, setProgramFilter] = useState("");
 
@@ -119,9 +119,12 @@ export default function FinanceReport() {
             onChange={(e) => setPeriodMonth(e.target.value)}
             className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-800 font-bold"
           >
-            <option value="Agustus 2026">Agustus 2026</option>
-            <option value="Juli 2026">Juli 2026</option>
-            <option value="September 2026">September 2026</option>
+            <option value="Semua Periode">Semua Bulan</option>
+            {PERIOD_MONTHS.map((m) => (
+              <option key={m.value} value={m.label}>
+                {m.label}
+              </option>
+            ))}
           </select>
         </div>
 

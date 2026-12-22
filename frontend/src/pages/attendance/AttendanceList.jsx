@@ -3,16 +3,19 @@ import { useAuth } from "../../context/AuthContext";
 import { useParentPortal } from "../../context/ParentPortalContext";
 import { request } from "../../utils/request";
 import { API_ENDPOINTS } from "../../utils/endpoints";
-import { formatDate, formatTime } from "../../utils/helpers";
+import { formatDate, formatTime, PERIOD_MONTHS } from "../../utils/helpers";
 import ParentFilterBar from "../../components/common/ParentFilterBar";
 import DebouncedSearch from "../../components/common/DebouncedSearch";
 import Pagination from "../../components/common/Pagination";
 import Modal from "../../components/common/Modal";
+import ConfirmDialog from "../../components/common/ConfirmDialog";
 import { TableSkeleton } from "../../components/common/Skeleton";
 import EmptyState from "../../components/common/EmptyState";
 import {
   CheckSquare,
   Plus,
+  Edit2,
+  Trash2,
   CheckCircle,
   Clock,
   XCircle,
@@ -55,6 +58,9 @@ export default function AttendanceList() {
   const [modalStudentSearch, setModalStudentSearch] = useState("");
 
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingAttendance, setEditingAttendance] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [formData, setFormData] = useState({
     student_id: "",
     tutor_id: "",
@@ -165,6 +171,7 @@ export default function AttendanceList() {
   }, [fetchAttendances]);
 
   const handleOpenCreate = () => {
+    setEditingAttendance(null);
     setModalUnitFilter("");
     setModalStudentSearch("");
     const firstStudent = students[0];
@@ -202,6 +209,54 @@ export default function AttendanceList() {
       next_target: ""
     });
     setIsModalOpen(true);
+  };
+
+  const handleOpenEdit = (att) => {
+    setEditingAttendance(att);
+    setModalUnitFilter("");
+    setModalStudentSearch("");
+    const formattedDate = att.date ? new Date(att.date).toISOString().split("T")[0] : new Date().toISOString().split("T")[0];
+    setFormData({
+      student_id: att.student_id || "",
+      tutor_id: att.tutor_id || "",
+      program_name: att.program_name || "Pracalis",
+      unit_name: att.unit_name || "Unit Riscon Rancaekek",
+      class_type: att.class_type || (att.is_home_visit ? "Privat Home Visit" : "Semi Privat"),
+      is_home_visit: att.is_home_visit ? 1 : 0,
+      date: formattedDate,
+      start_time: formatTime(att.start_time) !== "-" ? formatTime(att.start_time) : "15:30",
+      end_time: formatTime(att.end_time) !== "-" ? formatTime(att.end_time) : "17:00",
+      duration_minutes: att.duration_minutes || 90,
+      status: att.status || "hadir",
+      notes: att.notes || "",
+      session_number: att.session_number || 1,
+      package_total: att.package_total || 8,
+      topic: att.topic || "",
+      targets_achieved: att.targets_achieved || "",
+      score: att.score || 85,
+      progress_notes: att.progress_notes || "",
+      homework: att.homework || "",
+      next_target: att.next_target || ""
+    });
+    setSelectedDetail(null);
+    setIsModalOpen(true);
+  };
+
+  const handleDeleteAttendance = async () => {
+    if (!deleteTarget) return;
+    try {
+      setIsDeleting(true);
+      const res = await request.delete(API_ENDPOINTS.ATTENDANCES.DELETE(deleteTarget.id));
+      if (res.success) {
+        toast.success("Data presensi berhasil dihapus.");
+        setDeleteTarget(null);
+        fetchAttendances();
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Gagal menghapus data presensi");
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   const handleStudentChangeInForm = (studentId) => {
@@ -260,15 +315,28 @@ export default function AttendanceList() {
       if (role === "tutor" && (!finalTutorId || finalTutorId === "")) {
         finalTutorId = currentTutor?.id || user?.tutor_id || tutors[0]?.id || "";
       }
-      const res = await request.post(API_ENDPOINTS.ATTENDANCES.CREATE, {
+      const payload = {
         ...formData,
         tutor_id: finalTutorId,
         is_home_visit: isHome
-      });
+      };
+
+      const res = editingAttendance
+        ? await request.put(API_ENDPOINTS.ATTENDANCES.UPDATE(editingAttendance.id), payload)
+        : await request.post(API_ENDPOINTS.ATTENDANCES.CREATE, payload);
+
       if (res.success) {
-        toast.success("Presensi dan catatan belajar berhasil disimpan!");
+        toast.success(editingAttendance ? "Data presensi berhasil diperbarui!" : "Presensi dan catatan belajar berhasil disimpan!");
         setIsModalOpen(false);
-        fetchAttendances();
+        setEditingAttendance(null);
+        // Pastikan jika tanggal diubah ke bulan lain saat filter bulan aktif, filter otomatis menyesuaikan agar data langsung terlihat & tersortir
+        const savedMonth = formData.date ? formData.date.substring(0, 7) : "";
+        if (periodFilter !== "Semua Periode" && savedMonth && periodFilter !== savedMonth) {
+          setPeriodFilter(savedMonth);
+          setPage(1);
+        } else {
+          fetchAttendances();
+        }
       }
     } catch (err) {
       toast.error(err.response?.data?.message || "Gagal menyimpan absensi");
@@ -348,10 +416,11 @@ export default function AttendanceList() {
               className="bg-transparent text-xs font-bold text-slate-800 focus:outline-none cursor-pointer"
             >
               <option value="Semua Periode">Semua Periode</option>
-              <option value="2026-08">Agustus 2026</option>
-              <option value="2026-07">Juli 2026</option>
-              <option value="2026-09">September 2026</option>
-              <option value="2026-10">Oktober 2026</option>
+              {PERIOD_MONTHS.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.label}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -478,13 +547,35 @@ export default function AttendanceList() {
                     </td>
 
                     <td className="py-3.5 px-4 text-center">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedDetail(att)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold text-primary-700 bg-primary-50 hover:bg-primary-100 transition-colors cursor-pointer"
-                      >
-                        Detail
-                      </button>
+                      <div className="inline-flex items-center justify-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedDetail(att)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold text-primary-700 bg-primary-50 hover:bg-primary-100 transition-colors cursor-pointer"
+                        >
+                          Detail
+                        </button>
+                        {role !== "parent" && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEdit(att)}
+                              title="Edit Presensi & Detail"
+                              className="p-1.5 text-slate-500 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors cursor-pointer"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget(att)}
+                              title="Hapus Presensi"
+                              className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -514,11 +605,14 @@ export default function AttendanceList() {
         />
       </div>
 
-      {/* Modal Add Attendance & Teaching Journal */}
+      {/* Modal Add / Edit Attendance & Teaching Journal */}
       <Modal
         isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        title="Catat Kehadiran & Jurnal Sesi"
+        onClose={() => {
+          setIsModalOpen(false);
+          setEditingAttendance(null);
+        }}
+        title={editingAttendance ? "Edit Presensi & Jurnal Sesi" : "Catat Kehadiran & Jurnal Sesi"}
         subtitle="Presensi sesi bimbingan belajar dan ringkasan materi harian"
         maxWidth="max-w-xl"
       >
@@ -909,7 +1003,17 @@ export default function AttendanceList() {
               )}
             </div>
 
-            <div className="flex justify-end pt-2">
+            <div className="flex justify-end gap-2 pt-2">
+              {role !== "parent" && (
+                <button
+                  type="button"
+                  onClick={() => handleOpenEdit(selectedDetail)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-amber-500 hover:bg-amber-600 rounded-xl transition-colors cursor-pointer"
+                >
+                  <Edit2 className="w-3.5 h-3.5" />
+                  Edit Presensi & Detail
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setSelectedDetail(null)}
@@ -921,6 +1025,15 @@ export default function AttendanceList() {
           </div>
         )}
       </Modal>
+
+      <ConfirmDialog
+        isOpen={!!deleteTarget}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={handleDeleteAttendance}
+        title="Hapus Catatan Presensi?"
+        message={`Data absensi siswa ${deleteTarget?.student_name || ""} pada ${deleteTarget?.date ? formatDate(deleteTarget.date) : ""} akan dihapus permanen.`}
+        isLoading={isDeleting}
+      />
     </div>
   );
 }

@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from "react";
 import { useAuth } from "../../context/AuthContext";
 import { request } from "../../utils/request";
 import { API_ENDPOINTS } from "../../utils/endpoints";
-import { formatRupiah, formatDate } from "../../utils/helpers";
+import { formatRupiah, formatDate, PERIOD_MONTHS } from "../../utils/helpers";
 import Modal from "../../components/common/Modal";
 import { TableSkeleton } from "../../components/common/Skeleton";
 import EmptyState from "../../components/common/EmptyState";
@@ -24,7 +24,7 @@ export default function TutorRecapList() {
   const { user, role } = useAuth();
   const [recaps, setRecaps] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [selectedMonth, setSelectedMonth] = useState("2026-08");
+  const [selectedMonth, setSelectedMonth] = useState("Semua Periode");
 
   const [selectedSlip, setSelectedSlip] = useState(null);
   const [isSlipOpen, setIsSlipOpen] = useState(false);
@@ -32,7 +32,9 @@ export default function TutorRecapList() {
   const fetchRecaps = useCallback(async () => {
     try {
       setLoading(true);
-      const res = await request.get(API_ENDPOINTS.TUTOR_RECAPS.LIST, { month_year: selectedMonth });
+      const res = await request.get(API_ENDPOINTS.TUTOR_RECAPS.LIST, {
+        period_month: selectedMonth !== "Semua Periode" ? selectedMonth : undefined
+      });
       if (res.success) {
         setRecaps(res.data || []);
       }
@@ -135,9 +137,12 @@ export default function TutorRecapList() {
             onChange={(e) => setSelectedMonth(e.target.value)}
             className="px-3 py-2 text-xs font-bold bg-white border border-slate-200 rounded-xl text-slate-800 shadow-xs"
           >
-            <option value="2026-08">Periode: Agustus 2026</option>
-            <option value="2026-07">Periode: Juli 2026</option>
-            <option value="2026-09">Periode: September 2026</option>
+            <option value="Semua Periode">Semua Bulan</option>
+            {PERIOD_MONTHS.map((m) => (
+              <option key={m.value} value={m.value}>
+                Periode: {m.label}
+              </option>
+            ))}
           </select>
 
           <button

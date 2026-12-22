@@ -71,6 +71,7 @@ export const API_ENDPOINTS = {
     LIST: "/attendances",
     CREATE: "/attendances",
     UPDATE: (id) => `/attendances/${id}`,
+    DELETE: (id) => `/attendances/${id}`,
     CONFIRM: (id) => `/attendances/${id}/confirm`,
   },
   RESCHEDULE: {

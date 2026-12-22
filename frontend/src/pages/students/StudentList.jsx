@@ -140,12 +140,20 @@ export default function StudentList() {
           if (viewMode === "unit" && selectedUnit) {
             list = list.filter((s) => s.unit_name === selectedUnit || s.programs?.some(p => p.unit_name === selectedUnit));
           }
-          // Sort
-          if (sortOption === "name_asc") {
-            list.sort((a, b) => a.name.localeCompare(b.name));
-          } else if (sortOption === "name_desc") {
-            list.sort((a, b) => b.name.localeCompare(a.name));
-          }
+          // Sort with search relevance priority
+          const q = search ? search.trim().toLowerCase() : "";
+          list.sort((a, b) => {
+            if (q) {
+              const aName = (a.name || "").toLowerCase();
+              const bName = (b.name || "").toLowerCase();
+              const aRank = aName === q ? 0 : aName.startsWith(q) ? 1 : aName.includes(q) ? 2 : 3;
+              const bRank = bName === q ? 0 : bName.startsWith(q) ? 1 : bName.includes(q) ? 2 : 3;
+              if (aRank !== bRank) return aRank - bRank;
+            }
+            if (sortOption === "name_asc") return (a.name || "").localeCompare(b.name || "");
+            if (sortOption === "name_desc") return (b.name || "").localeCompare(a.name || "");
+            return 0;
+          });
           setStudents(list);
           setTotal(list.length);
           setTotalPages(1);
