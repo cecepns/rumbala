@@ -3,7 +3,7 @@ import { useAuth } from "../../context/AuthContext";
 import { useParentPortal } from "../../context/ParentPortalContext";
 import { request } from "../../utils/request";
 import { API_ENDPOINTS } from "../../utils/endpoints";
-import { formatTime, createWhatsAppUrl, PERIOD_MONTHS, getCurrentPeriodCode, getPeriodLabelFromCode } from "../../utils/helpers";
+import { formatDate, formatTime, createWhatsAppUrl, PERIOD_MONTHS, getCurrentPeriodCode, getPeriodLabelFromCode } from "../../utils/helpers";
 import ParentFilterBar from "../../components/common/ParentFilterBar";
 import DebouncedSearch from "../../components/common/DebouncedSearch";
 import Pagination from "../../components/common/Pagination";
@@ -31,6 +31,12 @@ import {
 import toast from "react-hot-toast";
 
 const DAYS_OF_WEEK = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"];
+const getDayNameFromDate = (dateStr) => {
+  if (!dateStr) return "Senin";
+  const daysMap = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
+  const d = new Date(`${dateStr}T00:00:00`);
+  return isNaN(d.getTime()) ? "Senin" : daysMap[d.getDay()];
+};
 const CLASS_TYPES = [
   "Semi Privat",
   "Privat di Tempat Les",
@@ -55,6 +61,7 @@ export default function ScheduleList() {
   const [totalPages, setTotalPages] = useState(1);
   const [search, setSearch] = useState("");
   const [periodFilter, setPeriodFilter] = useState("Semua Periode");
+  const [dateFilter, setDateFilter] = useState("");
   const [dayFilter, setDayFilter] = useState("");
   const [unitFilter, setUnitFilter] = useState("");
   const [classTypeFilter, setClassTypeFilter] = useState("");
@@ -67,7 +74,8 @@ export default function ScheduleList() {
     program_name: "Pracalis",
     unit_name: "Unit Riscon Rancaekek",
     class_type: "Semi Privat",
-    day_of_week: "Senin",
+    day_of_week: getDayNameFromDate(new Date().toISOString().split("T")[0]),
+    schedule_date: new Date().toISOString().split("T")[0],
     period_month: getCurrentPeriodCode(),
     start_time: "15:30",
     end_time: "17:00",
@@ -118,6 +126,7 @@ export default function ScheduleList() {
         limit,
         search,
         day_of_week: dayFilter,
+        schedule_date: dateFilter || undefined,
         unit_name: unitFilter,
         period_month: periodFilter !== "Semua Periode" ? periodFilter : undefined
       };
@@ -152,7 +161,7 @@ export default function ScheduleList() {
     } finally {
       setLoading(false);
     }
-  }, [page, limit, search, periodFilter, dayFilter, unitFilter, classTypeFilter, role, selectedChildId, selectedProgram]);
+  }, [page, limit, search, periodFilter, dateFilter, dayFilter, unitFilter, classTypeFilter, role, selectedChildId, selectedProgram]);
 
   useEffect(() => {
     fetchOptions();
@@ -165,14 +174,16 @@ export default function ScheduleList() {
   const handleOpenCreate = () => {
     setEditingSchedule(null);
     const firstStudent = students[0];
+    const todayStr = new Date().toISOString().split("T")[0];
     setFormData({
       student_id: firstStudent?.id || "",
       tutor_id: tutors[0]?.id || "",
       program_name: firstStudent?.programs?.[0]?.program_name || programs[0]?.name || "Pracalis",
       unit_name: firstStudent?.programs?.[0]?.unit_name || units[0]?.name || "Unit Riscon Rancaekek",
       class_type: firstStudent?.programs?.[0]?.class_type || "Semi Privat",
-      day_of_week: "Senin",
-      period_month: periodFilter !== "Semua Periode" ? periodFilter : getCurrentPeriodCode(),
+      day_of_week: getDayNameFromDate(todayStr),
+      schedule_date: todayStr,
+      period_month: todayStr.substring(0, 7),
       start_time: "15:30",
       end_time: "17:00",
       duration_minutes: 90,
@@ -187,6 +198,7 @@ export default function ScheduleList() {
 
   const handleOpenEdit = (sc) => {
     setEditingSchedule(sc);
+    const scDate = sc.schedule_date ? new Date(sc.schedule_date).toISOString().split("T")[0] : "";
     setFormData({
       student_id: sc.student_id,
       tutor_id: sc.tutor_id,
@@ -194,7 +206,8 @@ export default function ScheduleList() {
       unit_name: sc.unit_name || "Unit Riscon Rancaekek",
       class_type: sc.class_type || "Semi Privat",
       day_of_week: sc.day_of_week,
-      period_month: sc.period_month || getCurrentPeriodCode(),
+      schedule_date: scDate,
+      period_month: sc.period_month || (scDate ? scDate.substring(0, 7) : getCurrentPeriodCode()),
       start_time: sc.start_time?.substring(0, 5) || "15:30",
       end_time: sc.end_time?.substring(0, 5) || "17:00",
       duration_minutes: sc.duration_minutes || 90,
@@ -267,9 +280,13 @@ export default function ScheduleList() {
       return;
     }
 
+    const scheduleDayInfo = sc.schedule_date
+      ? `${sc.day_of_week}, ${formatDate(sc.schedule_date)}`
+      : `Hari ${sc.day_of_week}`;
+
     const message = `*JADWAL LES RUMBALA* 📚\n\nHalo ${
       targetType === "parent" ? `Ayah/Bunda dari ananda *${sc.student_name}*` : `Tutor *${sc.tutor_name}*`
-    },\n\nBerikut informasi jadwal bimbingan belajar rutin:\n📖 *Program:* ${sc.program_name}\n🏷️ *Jenis Kelas:* ${sc.class_type || "Semi Privat"}\n🗓️ *Hari Belajar:* Hari ${sc.day_of_week} (Rutin Setiap Minggu)\n📍 *Lokasi / Unit:* ${sc.unit_name}\n👩‍🏫 *Tutor:* ${sc.tutor_name || "Tutor Rumbala"}\n\nTerima kasih! ✨\n_Rumah Belajar Alfatih (RUMBALA)_`;
+    },\n\nBerikut informasi jadwal bimbingan belajar:\n📖 *Program:* ${sc.program_name}\n🏷️ *Jenis Kelas:* ${sc.class_type || "Semi Privat"}\n🗓️ *Tanggal / Hari:* ${scheduleDayInfo}\n📍 *Lokasi / Unit:* ${sc.unit_name}\n👩‍🏫 *Tutor:* ${sc.tutor_name || "Tutor Rumbala"}\n\nTerima kasih! ✨\n_Rumah Belajar Alfatih (RUMBALA)_`;
 
     const url = createWhatsAppUrl(phone, message);
     window.open(url, "_blank");
@@ -306,7 +323,7 @@ export default function ScheduleList() {
       {role === "parent" && <ParentFilterBar />}
 
       {/* Filter & Search Bar */}
-      <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-center">
+      <div className="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-center">
         <DebouncedSearch
           placeholder="Cari siswa, tutor, program..."
           onSearch={(val) => {
@@ -314,6 +331,17 @@ export default function ScheduleList() {
             setPage(1);
           }}
           className="w-full"
+        />
+
+        <input
+          type="date"
+          title="Filter Tanggal Spesifik"
+          value={dateFilter}
+          onChange={(e) => {
+            setDateFilter(e.target.value);
+            setPage(1);
+          }}
+          className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-700 font-semibold"
         />
 
         <select
@@ -392,7 +420,7 @@ export default function ScheduleList() {
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase font-bold text-[11px]">
                 <tr>
-                  <th className="py-3.5 px-4">Hari Belajar</th>
+                  <th className="py-3.5 px-4">Tanggal & Hari</th>
                   <th className="py-3.5 px-4">Siswa & Kelas</th>
                   <th className="py-3.5 px-4">Program & Kuota Paket</th>
                   <th className="py-3.5 px-4">Unit / Lokasi Pembelajaran</th>
@@ -406,12 +434,21 @@ export default function ScheduleList() {
                   <tr key={sc.id} className="hover:bg-slate-50/70 transition-colors">
                     <td className="py-3.5 px-4">
                       <div className="space-y-1">
-                        <span className="font-extrabold text-slate-900 text-sm">Hari {sc.day_of_week}</span>
-                        <div>
-                          <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-100">
-                            Rutin Tiap Minggu
-                          </span>
-                        </div>
+                        {sc.schedule_date ? (
+                          <>
+                            <span className="font-extrabold text-slate-900 text-sm block">{formatDate(sc.schedule_date)}</span>
+                            <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-100">
+                              Hari {sc.day_of_week}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <span className="font-extrabold text-slate-900 text-sm block">Hari {sc.day_of_week}</span>
+                            <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">
+                              {sc.period_month ? getPeriodLabelFromCode(sc.period_month) : "Jadwal Sebelumnya"}
+                            </span>
+                          </>
+                        )}
                       </div>
                     </td>
 
@@ -650,26 +687,35 @@ export default function ScheduleList() {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                Hari Bimbingan Rutin *
+                Tanggal Jadwal (Per Hari) *
               </label>
-              <select
-                value={formData.day_of_week}
-                onChange={(e) => setFormData({ ...formData, day_of_week: e.target.value })}
+              <input
+                type="date"
+                required
+                value={formData.schedule_date}
+                onChange={(e) => {
+                  const newDate = e.target.value;
+                  setFormData({
+                    ...formData,
+                    schedule_date: newDate,
+                    day_of_week: getDayNameFromDate(newDate),
+                    period_month: newDate ? newDate.substring(0, 7) : formData.period_month
+                  });
+                }}
                 className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl text-slate-800 font-bold"
-              >
-                {DAYS_OF_WEEK.map((d) => (
-                  <option key={d} value={d}>
-                    Hari {d}
-                  </option>
-                ))}
-              </select>
+              />
+              {formData.schedule_date && (
+                <p className="text-[11px] text-primary-600 font-semibold mt-1">
+                  Hari: {getDayNameFromDate(formData.schedule_date)}
+                </p>
+              )}
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                Periode Bulan *
+                Periode Bulan
               </label>
               <select
                 value={formData.period_month}

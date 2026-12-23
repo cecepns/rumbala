@@ -57,8 +57,8 @@ export default function TutorDashboard() {
     }
   };
 
-  const currentDayName = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"][new Date().getDay()];
-  const todaySchedules = summaryData?.todaySchedules || schedules.filter(sc => sc.day_of_week === currentDayName);
+  const todayDateStr = new Date().toLocaleDateString("sv-SE");
+  const todaySchedules = summaryData?.today_schedules || schedules.filter(sc => sc.schedule_date && new Date(sc.schedule_date).toLocaleDateString("sv-SE") === todayDateStr);
 
   return (
     <div className="space-y-6">

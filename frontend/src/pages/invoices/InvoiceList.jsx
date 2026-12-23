@@ -7,6 +7,7 @@ import { formatDate, formatRupiah, createWhatsAppUrl, PERIOD_MONTHS, getCurrentP
 import ParentFilterBar from "../../components/common/ParentFilterBar";
 import DebouncedSearch from "../../components/common/DebouncedSearch";
 import Modal from "../../components/common/Modal";
+import ConfirmDialog from "../../components/common/ConfirmDialog";
 import EmptyState from "../../components/common/EmptyState";
 import { TableSkeleton } from "../../components/common/Skeleton";
 import {
@@ -24,6 +25,7 @@ import {
   Sparkles,
   MessageCircle,
   Edit2,
+  Trash2,
   CheckCircle2,
   DollarSign,
   Layers
@@ -68,6 +70,12 @@ export default function InvoiceList() {
 
   // Invoice Print Preview Modal
   const [previewInvoice, setPreviewInvoice] = useState(null);
+
+  // Delete & Mark Paid Confirm Dialogs
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [markPaidTarget, setMarkPaidTarget] = useState(null);
+  const [isMarkingPaid, setIsMarkingPaid] = useState(false);
 
   const fetchStudents = async () => {
     if (role !== "admin") return;
@@ -182,25 +190,46 @@ export default function InvoiceList() {
         fetchInvoices();
       }
     } catch (err) {
-      toast.error("Gagal memperbarui tagihan");
+      toast.error(err.response?.data?.message || "Gagal memperbarui tagihan");
     } finally {
       setIsSavingEdit(false);
     }
   };
 
-  const handleMarkAsPaid = async (inv) => {
-    if (!window.confirm(`Konfirmasi pelunasan invoice ${inv.invoice_number} untuk ${inv.student_name}?`)) return;
+  const handleConfirmMarkAsPaid = async () => {
+    if (!markPaidTarget) return;
     try {
-      const res = await request.put(API_ENDPOINTS.INVOICES.UPDATE_STATUS(inv.id), {
+      setIsMarkingPaid(true);
+      const res = await request.put(API_ENDPOINTS.INVOICES.UPDATE_STATUS(markPaidTarget.id), {
         status: "paid",
         payment_method: "Transfer Bank Manual (Diverifikasi Admin)"
       });
       if (res.success) {
         toast.success("Invoice berhasil ditandai Lunas!");
+        setMarkPaidTarget(null);
         fetchInvoices();
       }
     } catch (err) {
-      toast.error("Gagal memverifikasi pelunasan");
+      toast.error(err.response?.data?.message || "Gagal memverifikasi pelunasan");
+    } finally {
+      setIsMarkingPaid(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    try {
+      setIsDeleting(true);
+      const res = await request.delete(API_ENDPOINTS.INVOICES.DELETE(deleteTarget.id));
+      if (res.success) {
+        toast.success("Tagihan invoice berhasil dihapus!");
+        setDeleteTarget(null);
+        fetchInvoices();
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || "Gagal menghapus tagihan");
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -434,7 +463,7 @@ export default function InvoiceList() {
                     {/* Mark as Paid (Admin) */}
                     {role === "admin" && !isPaid && (
                       <button
-                        onClick={() => handleMarkAsPaid(inv)}
+                        onClick={() => setMarkPaidTarget(inv)}
                         className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors cursor-pointer"
                       >
                         Tandai Lunas
@@ -452,15 +481,24 @@ export default function InvoiceList() {
                       </button>
                     )}
 
-                    {/* Edit Invoice (Admin) */}
+                    {/* Edit & Delete Invoice (Admin) */}
                     {role === "admin" && (
-                      <button
-                        onClick={() => handleOpenEdit(inv)}
-                        title="Sesuaikan Nominal / Catatan"
-                        className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100"
-                      >
-                        <Edit2 className="w-4 h-4" />
-                      </button>
+                      <>
+                        <button
+                          onClick={() => handleOpenEdit(inv)}
+                          title="Sesuaikan Nominal / Catatan"
+                          className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                        >
+                          <Edit2 className="w-4 h-4" />
+                        </button>
+                        <button
+                          onClick={() => setDeleteTarget(inv)}
+                          title="Hapus Tagihan Invoice"
+                          className="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>
@@ -761,6 +799,26 @@ export default function InvoiceList() {
           </div>
         </div>
       </Modal>
+
+      <ConfirmDialog
+        isOpen={!!markPaidTarget}
+        onClose={() => setMarkPaidTarget(null)}
+        onConfirm={handleConfirmMarkAsPaid}
+        title="Konfirmasi Pelunasan SPP"
+        message={`Tandai invoice ${markPaidTarget?.invoice_number || ""} untuk ananda ${markPaidTarget?.student_name || ""} sebagai Lunas?`}
+        confirmText="Ya, Tandai Lunas"
+        variant="primary"
+        isLoading={isMarkingPaid}
+      />
+
+      <ConfirmDialog
+        isOpen={!!deleteTarget}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={handleConfirmDelete}
+        title="Hapus Tagihan Invoice?"
+        message={`Tagihan ${deleteTarget?.invoice_number || ""} (${deleteTarget?.student_name || ""}) akan dihapus permanen.`}
+        isLoading={isDeleting}
+      />
     </div>
   );
 }

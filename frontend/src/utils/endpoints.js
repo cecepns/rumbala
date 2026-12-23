@@ -98,6 +98,8 @@ export const API_ENDPOINTS = {
     LIST: "/invoices",
     DETAIL: (id) => `/invoices/${id}`,
     GENERATE_MONTHLY: "/invoices/generate-monthly",
+    UPDATE: (id) => `/invoices/${id}`,
+    UPDATE_STATUS: (id) => `/invoices/${id}`,
     PAY: (id) => `/invoices/${id}/pay`,
     DELETE: (id) => `/invoices/${id}`,
   },

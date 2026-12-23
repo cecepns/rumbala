@@ -969,7 +969,9 @@ app.get('/api/tutor/dashboard-summary', authenticateToken, async (req, res) => {
     const units = [...new Set(progRows.map(p => p.unit_name))];
     const classTypes = [...new Set(progRows.map(p => p.class_type || 'Semi Privat'))];
 
-    const currentPeriod = new Date().toISOString().substring(0, 7);
+    const jakartaNow = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Jakarta' }));
+    const todayDateStr = jakartaNow.toLocaleDateString('sv-SE');
+    const currentPeriod = todayDateStr.substring(0, 7);
     const [attStats] = await db.query(
       `SELECT 
          COUNT(*) as total_sessions,
@@ -985,9 +987,9 @@ app.get('/api/tutor/dashboard-summary', authenticateToken, async (req, res) => {
       `SELECT s.*, st.name as student_name, st.class_grade 
        FROM schedules s 
        JOIN students st ON s.student_id = st.id 
-       WHERE s.tutor_id = ? AND s.status = 'active'
+       WHERE s.tutor_id = ? AND s.schedule_date = ? AND s.status = 'active'
        ORDER BY s.start_time ASC`,
-      [tutorId]
+      [tutorId, todayDateStr]
     );
 
     res.json({
@@ -1047,20 +1049,20 @@ app.put('/api/tutor/students/:id/learning-profile', authenticateToken, async (re
 app.get('/api/dashboard/stats', authenticateToken, async (req, res) => {
   try {
     const daysMap = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
-    const today = new Date();
-    const todayDayName = daysMap[today.getDay()];
-    const todayDateStr = today.toISOString().split('T')[0];
-    const currentPeriod = todayDateStr.substring(0, 7); // '2026-08'
+    const jakartaNow = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Jakarta' }));
+    const todayDayName = daysMap[jakartaNow.getDay()];
+    const todayDateStr = jakartaNow.toLocaleDateString('sv-SE');
+    const currentPeriod = todayDateStr.substring(0, 7);
 
-    // 1. Jadwal Hari Ini
+    // 1. Jadwal Hari Ini (berdasarkan tanggal spesifik hari ini)
     const [todaySchedules] = await db.query(
       `SELECT s.*, st.name as student_name, st.class_grade, t.name as tutor_name
        FROM schedules s
        JOIN students st ON s.student_id = st.id
        LEFT JOIN tutors t ON s.tutor_id = t.id
-       WHERE s.day_of_week = ? AND s.status = 'active'
+       WHERE s.schedule_date = ? AND s.status = 'active'
        ORDER BY s.start_time ASC`,
-      [todayDayName]
+      [todayDateStr]
     );
 
     // 2. Jumlah Pertemuan Hari Ini (Terlaksana & Total)
@@ -1631,7 +1633,7 @@ app.delete('/api/tutors/:id/rates/:rateId', authenticateToken, requireRole('admi
 
 app.get('/api/schedules', authenticateToken, async (req, res) => {
   try {
-    const { student_id, tutor_id, program_name, unit_name, day_of_week, period_month, period } = req.query;
+    const { student_id, tutor_id, program_name, unit_name, day_of_week, schedule_date, period_month, period } = req.query;
     const rawPeriod = period_month || period;
     const normPeriod = normalizePeriodYearMonth(rawPeriod);
     let query = `
@@ -1684,12 +1686,16 @@ app.get('/api/schedules', authenticateToken, async (req, res) => {
       query += ` AND s.day_of_week = ?`;
       params.push(day_of_week);
     }
+    if (schedule_date) {
+      query += ` AND s.schedule_date = ?`;
+      params.push(schedule_date);
+    }
     if (normPeriod) {
-      query += ` AND (s.period_month = ? OR (s.period_month IS NULL AND DATE_FORMAT(s.created_at, '%Y-%m') = ?))`;
-      params.push(normPeriod, normPeriod);
+      query += ` AND (DATE_FORMAT(s.schedule_date, '%Y-%m') = ? OR s.period_month = ? OR (s.schedule_date IS NULL AND s.period_month IS NULL AND DATE_FORMAT(s.created_at, '%Y-%m') = ?))`;
+      params.push(normPeriod, normPeriod, normPeriod);
     }
 
-    query += ` ORDER BY FIELD(s.day_of_week, 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'), s.start_time ASC`;
+    query += ` ORDER BY COALESCE(s.schedule_date, DATE(s.created_at)) DESC, FIELD(s.day_of_week, 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'), s.start_time ASC`;
 
     const [rows] = await db.query(query, params);
     res.json({ success: true, data: rows });
@@ -1699,23 +1705,33 @@ app.get('/api/schedules', authenticateToken, async (req, res) => {
   }
 });
 
+const getDayNameFromDateStr = (dateStr) => {
+  if (!dateStr) return null;
+  const daysMap = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+  const parsed = new Date(`${dateStr}T00:00:00`);
+  if (isNaN(parsed.getTime())) return null;
+  return daysMap[parsed.getDay()];
+};
+
 app.post('/api/schedules', authenticateToken, requireRole('admin'), async (req, res) => {
   try {
-    const { student_id, tutor_id, program_name, unit_name, class_type, day_of_week, period_month, start_time, end_time, duration_minutes, subject, location_type, is_home_visit, home_address, notes } = req.body;
-    if (!student_id || !tutor_id || !day_of_week) {
-      return res.status(400).json({ success: false, message: 'Siswa, tutor, dan hari belajar wajib diisi.' });
+    const { student_id, tutor_id, program_name, unit_name, class_type, day_of_week, schedule_date, period_month, start_time, end_time, duration_minutes, subject, location_type, is_home_visit, home_address, notes } = req.body;
+    const derivedDay = getDayNameFromDateStr(schedule_date) || day_of_week;
+    if (!student_id || !tutor_id || !derivedDay) {
+      return res.status(400).json({ success: false, message: 'Siswa, tutor, dan tanggal jadwal wajib diisi.' });
     }
 
     const isHome = is_home_visit || class_type === 'Privat Home Visit' ? 1 : 0;
     const dur = duration_minutes || 90;
     const sTime = start_time || '00:00:00';
     const eTime = end_time || '00:00:00';
-    const pMonth = normalizePeriodYearMonth(period_month) || new Date().toISOString().substring(0, 7);
+    const sDate = schedule_date || null;
+    const pMonth = (sDate ? sDate.substring(0, 7) : null) || normalizePeriodYearMonth(period_month) || new Date().toISOString().substring(0, 7);
 
     const [result] = await db.query(
-      `INSERT INTO schedules (student_id, tutor_id, program_name, unit_name, class_type, day_of_week, period_month, start_time, end_time, duration_minutes, subject, location_type, is_home_visit, home_address, status, notes)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
-      [student_id, tutor_id, program_name || 'Cermat Matematika', unit_name || 'Unit Riscon Rancaekek', class_type || 'Semi Privat', day_of_week, pMonth, sTime, eTime, dur, subject || program_name, location_type || 'offline', isHome, home_address || '', notes || '']
+      `INSERT INTO schedules (student_id, tutor_id, program_name, unit_name, class_type, day_of_week, schedule_date, period_month, start_time, end_time, duration_minutes, subject, location_type, is_home_visit, home_address, status, notes)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
+      [student_id, tutor_id, program_name || 'Cermat Matematika', unit_name || 'Unit Riscon Rancaekek', class_type || 'Semi Privat', derivedDay, sDate, pMonth, sTime, eTime, dur, subject || program_name, location_type || 'offline', isHome, home_address || '', notes || '']
     );
 
     res.status(201).json({ success: true, message: 'Jadwal les baru berhasil ditambahkan.', id: result.insertId });
@@ -1726,17 +1742,19 @@ app.post('/api/schedules', authenticateToken, requireRole('admin'), async (req, 
 
 app.put('/api/schedules/:id', authenticateToken, requireRole('admin'), async (req, res) => {
   try {
-    const { student_id, tutor_id, program_name, unit_name, class_type, day_of_week, period_month, start_time, end_time, duration_minutes, subject, location_type, is_home_visit, home_address, status, notes } = req.body;
+    const { student_id, tutor_id, program_name, unit_name, class_type, day_of_week, schedule_date, period_month, start_time, end_time, duration_minutes, subject, location_type, is_home_visit, home_address, status, notes } = req.body;
     const isHome = is_home_visit || class_type === 'Privat Home Visit' ? 1 : 0;
     const sTime = start_time || '00:00:00';
     const eTime = end_time || '00:00:00';
-    const pMonth = normalizePeriodYearMonth(period_month) || null;
+    const sDate = schedule_date || null;
+    const derivedDay = getDayNameFromDateStr(sDate) || day_of_week;
+    const pMonth = (sDate ? sDate.substring(0, 7) : null) || normalizePeriodYearMonth(period_month) || null;
 
     await db.query(
       `UPDATE schedules 
-       SET student_id=?, tutor_id=?, program_name=?, unit_name=?, class_type=?, day_of_week=?, period_month=?, start_time=?, end_time=?, duration_minutes=?, subject=?, location_type=?, is_home_visit=?, home_address=?, status=?, notes=?
+       SET student_id=?, tutor_id=?, program_name=?, unit_name=?, class_type=?, day_of_week=?, schedule_date=?, period_month=?, start_time=?, end_time=?, duration_minutes=?, subject=?, location_type=?, is_home_visit=?, home_address=?, status=?, notes=?
        WHERE id=?`,
-      [student_id, tutor_id, program_name, unit_name, class_type, day_of_week, pMonth, sTime, eTime, duration_minutes || 90, subject, location_type, isHome, home_address, status || 'active', notes, req.params.id]
+      [student_id, tutor_id, program_name, unit_name, class_type, derivedDay, sDate, pMonth, sTime, eTime, duration_minutes || 90, subject, location_type, isHome, home_address, status || 'active', notes, req.params.id]
     );
 
     res.json({ success: true, message: 'Jadwal les berhasil diperbarui.' });
@@ -2666,6 +2684,37 @@ app.post('/api/invoices/:id/pay', authenticateToken, upload.single('payment_proo
     res.json({
       success: true,
       message: 'Status pembayaran tagihan SPP berhasil diperbarui (Lunas).'
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+app.put('/api/invoices/:id', authenticateToken, requireRole('admin'), async (req, res) => {
+  try {
+    const invoiceId = req.params.id;
+    const [existingRows] = await db.query('SELECT * FROM invoices WHERE id = ?', [invoiceId]);
+    if (existingRows.length === 0) {
+      return res.status(404).json({ success: false, message: 'Tagihan invoice tidak ditemukan.' });
+    }
+    const existing = existingRows[0];
+
+    const { amount, status, notes, due_date, payment_method } = req.body;
+    const finalStatus = status || existing.status;
+    const finalAmount = amount !== undefined && amount !== '' ? parseFloat(amount) : existing.amount;
+    const finalDueDate = due_date !== undefined && due_date !== '' ? due_date : existing.due_date;
+    const finalNotes = notes !== undefined ? notes : existing.notes;
+    const finalPaymentMethod = payment_method !== undefined ? payment_method : existing.payment_method;
+    const paidAt = finalStatus === 'paid' ? (existing.paid_at || new Date()) : null;
+
+    await db.query(
+      `UPDATE invoices SET amount = ?, status = ?, notes = ?, due_date = ?, payment_method = ?, paid_at = ? WHERE id = ?`,
+      [finalAmount, finalStatus, finalNotes, finalDueDate, finalPaymentMethod, paidAt, invoiceId]
+    );
+
+    res.json({
+      success: true,
+      message: finalStatus === 'paid' ? 'Invoice berhasil ditandai Lunas.' : 'Data tagihan invoice berhasil diperbarui.'
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
